@@ -543,8 +543,12 @@
         const fetched = payload.fetched_at_utc || '-';
         const cache = payload.cache_status || '-';
         const age = payload.cache_age_seconds ?? 0;
-        const error = payload.error ? ` · 使用缓存，刷新失败：${payload.error}` : '';
-        document.getElementById('status').innerHTML = `数据源：${payload.source || '-'} · ${rows.length.toLocaleString('zh-CN')} 只 · UTC ${fetched} · 缓存 ${cache}/${age}s${error ? `<br><span class="error">${error}</span>` : ''}`;
+        const refreshing = payload.refreshing ? ' · 后台刷新中' : '';
+        const error = payload.last_refresh_error ? ` · 上次刷新失败：${payload.last_refresh_error}` : '';
+        document.getElementById('status').innerHTML = `数据源：${payload.source || '-'} · ${rows.length.toLocaleString('zh-CN')} 只 · UTC ${fetched} · 缓存 ${cache}/${age}s${refreshing}${error ? `<br><span class="error">${error}</span>` : ''}`;
+        if (payload.refreshing) {
+          setTimeout(() => loadStocks(false), 15000);
+        }
       } catch (err) {
         document.getElementById('status').innerHTML = `<span class="error">加载失败：${err.message}</span>`;
         document.getElementById('tbody').innerHTML = '<tr><td colspan="18"><div class="empty">加载失败，请稍后再试</div></td></tr>';

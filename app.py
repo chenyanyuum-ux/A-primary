@@ -14,12 +14,20 @@ BASE_DIR = Path(__file__).resolve().parent
 CACHE_DIR = BASE_DIR / "data"
 CACHE_FILE = CACHE_DIR / "a_share_cache.json"
 INDUSTRY_CACHE_FILE = CACHE_DIR / "industry_map.json"
+SEED_CACHE_FILE = BASE_DIR / "seed_cache.json"
+INDUSTRY_SEED_FILE = BASE_DIR / "industry_seed.json"
 CACHE_TTL_SECONDS = int(os.environ.get("CACHE_TTL_SECONDS", "300"))
 INDUSTRY_CACHE_TTL_SECONDS = int(os.environ.get("INDUSTRY_CACHE_TTL_SECONDS", "86400"))
 SINA_WORKERS = int(os.environ.get("SINA_WORKERS", "8"))
 
 app = Flask(__name__)
 cache_lock = threading.Lock()
+refresh_lock = threading.Lock()
+refresh_state = {
+    "running": False,
+    "last_started_at_utc": None,
+    "last_error": None,
+}
 
 
 def clean_number(value):
@@ -151,11 +159,18 @@ def fetch_industry_map():
 
 
 def load_industry_cache():
-    if not INDUSTRY_CACHE_FILE.exists():
-        return None
-    try:
-        payload = json.loads(INDUSTRY_CACHE_FILE.read_text(encoding="utf-8"))
-    except Exception:
+    payload = None
+    if INDUSTRY_CACHE_FILE.exists():
+        try:
+            payload = json.loads(INDUSTRY_CACHE_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            payload = None
+    if payload is None and INDUSTRY_SEED_FILE.exists():
+        try:
+            payload = json.loads(INDUSTRY_SEED_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            payload = None
+    if payload is None:
         return None
     fetched_ts = payload.get("fetched_ts")
     if not fetched_ts or time.time() - fetched_ts > INDUSTRY_CACHE_TTL_SECONDS:
@@ -255,6 +270,15 @@ def load_cache():
         return None
 
 
+def load_seed_cache():
+    if not SEED_CACHE_FILE.exists():
+        return None
+    try:
+        return json.loads(SEED_CACHE_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
 def save_cache(payload):
     CACHE_DIR.mkdir(exist_ok=True)
     CACHE_FILE.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -269,37 +293,91 @@ def cache_is_fresh(payload):
     return time.time() - fetched_ts <= CACHE_TTL_SECONDS
 
 
+def build_payload(rows):
+    return {
+        "source": "Sina quote API via AkShare; industry via BaoStock",
+        "fetched_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "fetched_ts": time.time(),
+        "cache_ttl_seconds": CACHE_TTL_SECONDS,
+        "cache_status": "refreshed",
+        "cache_age_seconds": 0,
+        "count": len(rows),
+        "rows": rows,
+    }
+
+
+def mark_payload(payload, status):
+    payload = dict(payload)
+    payload["cache_status"] = status
+    payload["cache_age_seconds"] = round(time.time() - payload.get("fetched_ts", time.time()))
+    payload["refreshing"] = refresh_state["running"]
+    payload["refresh_started_at_utc"] = refresh_state["last_started_at_utc"]
+    payload["last_refresh_error"] = refresh_state["last_error"]
+    return payload
+
+
+def empty_loading_payload():
+    return {
+        "source": "Sina quote API via AkShare; industry via BaoStock",
+        "fetched_at_utc": None,
+        "fetched_ts": None,
+        "cache_ttl_seconds": CACHE_TTL_SECONDS,
+        "cache_status": "loading",
+        "cache_age_seconds": None,
+        "refreshing": refresh_state["running"],
+        "refresh_started_at_utc": refresh_state["last_started_at_utc"],
+        "last_refresh_error": refresh_state["last_error"],
+        "count": 0,
+        "rows": [],
+    }
+
+
+def refresh_cache_worker():
+    global refresh_state
+    try:
+        rows = fetch_live_stocks()
+        payload = build_payload(rows)
+        with cache_lock:
+            save_cache(payload)
+        with refresh_lock:
+            refresh_state["last_error"] = None
+    except Exception as exc:
+        with refresh_lock:
+            refresh_state["last_error"] = str(exc)
+    finally:
+        with refresh_lock:
+            refresh_state["running"] = False
+
+
+def start_background_refresh():
+    with refresh_lock:
+        if refresh_state["running"]:
+            return False
+        refresh_state["running"] = True
+        refresh_state["last_started_at_utc"] = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    thread = threading.Thread(target=refresh_cache_worker, daemon=True)
+    thread.start()
+    return True
+
+
 def get_payload(force_refresh=False):
-    with cache_lock:
-        cached = load_cache()
-        if cached and not force_refresh and cache_is_fresh(cached):
-            cached["cache_status"] = "fresh"
-            cached["cache_age_seconds"] = round(time.time() - cached["fetched_ts"])
-            return cached
+    cached = load_cache()
+    if cached and not force_refresh and cache_is_fresh(cached):
+        return mark_payload(cached, "fresh")
 
-        if cached and not force_refresh and cached.get("rows"):
-            try:
-                rows = fetch_live_stocks()
-            except Exception as exc:
-                cached["cache_status"] = "stale_fallback"
-                cached["cache_age_seconds"] = round(time.time() - cached.get("fetched_ts", time.time()))
-                cached["error"] = str(exc)
-                return cached
-        else:
-            rows = fetch_live_stocks()
+    if force_refresh:
+        start_background_refresh()
+    elif not refresh_state["running"]:
+        start_background_refresh()
 
-        payload = {
-            "source": "Sina quote API via AkShare; industry via BaoStock",
-            "fetched_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
-            "fetched_ts": time.time(),
-            "cache_ttl_seconds": CACHE_TTL_SECONDS,
-            "cache_status": "refreshed",
-            "cache_age_seconds": 0,
-            "count": len(rows),
-            "rows": rows,
-        }
-        save_cache(payload)
-        return payload
+    if cached and cached.get("rows"):
+        return mark_payload(cached, "stale_refreshing")
+
+    seed = load_seed_cache()
+    if seed and seed.get("rows"):
+        return mark_payload(seed, "seed_refreshing")
+
+    return empty_loading_payload()
 
 
 @app.route("/")
