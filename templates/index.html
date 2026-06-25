@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A 股实时选股筛选器</title>
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --panel: #ffffff;
+      --line: #dfe4ea;
+      --line-strong: #c5ced8;
+      --text: #172033;
+      --muted: #667085;
+      --accent: #176b87;
+      --accent-dark: #115e72;
+      --good: #067647;
+      --bad: #b42318;
+      --warn: #9a6700;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: #fff;
+      border-bottom: 1px solid var(--line);
+      padding: 16px 22px 12px;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 12px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 24px;
+      letter-spacing: 0;
+    }
+    .status {
+      color: var(--muted);
+      font-size: 12px;
+      text-align: right;
+    }
+    .toolbar {
+      display: grid;
+      grid-template-columns: minmax(220px, 1.3fr) repeat(3, minmax(120px, .7fr)) minmax(120px, .7fr) auto auto;
+      gap: 10px;
+      align-items: end;
+    }
+    label {
+      display: grid;
+      gap: 5px;
+      color: var(--muted);
+      font-size: 12px;
+      min-width: 0;
+    }
+    input, select, button {
+      height: 36px;
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      background: #fff;
+      color: var(--text);
+      font: inherit;
+      padding: 0 10px;
+      min-width: 0;
+    }
+    button {
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      font-weight: 700;
+      background: #f8fafc;
+    }
+    button.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent-dark);
+    }
+    button:disabled {
+      opacity: .55;
+      cursor: wait;
+    }
+    button svg {
+      width: 16px;
+      height: 16px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    main { padding: 16px 22px 28px; }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(120px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .stat {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .stat span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .stat strong {
+      display: block;
+      margin-top: 4px;
+      font-size: 22px;
+    }
+    .workspace {
+      display: grid;
+      grid-template-columns: 270px minmax(0, 1fr);
+      gap: 14px;
+      align-items: start;
+    }
+    aside {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 14px;
+      position: sticky;
+      top: 126px;
+    }
+    .filter-block {
+      border-top: 1px solid var(--line);
+      padding-top: 12px;
+      margin-top: 12px;
+    }
+    .filter-block:first-child {
+      border-top: 0;
+      padding-top: 0;
+      margin-top: 0;
+    }
+    .filter-title {
+      font-weight: 750;
+      margin-bottom: 9px;
+    }
+    .range {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .preset {
+      width: 100%;
+      justify-content: flex-start;
+      margin-bottom: 8px;
+      background: #fff;
+    }
+    .preset.active {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: #eef8fb;
+    }
+    .table-wrap {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      overflow: auto;
+      max-height: calc(100vh - 206px);
+    }
+    table {
+      width: 100%;
+      min-width: 1120px;
+      border-collapse: separate;
+      border-spacing: 0;
+    }
+    th, td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--line);
+      white-space: nowrap;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    th {
+      position: sticky;
+      top: 0;
+      z-index: 3;
+      background: #f9fafb;
+      color: #344054;
+      font-size: 12px;
+      user-select: none;
+      cursor: pointer;
+    }
+    th:first-child, th:nth-child(2), th:nth-child(3),
+    td:first-child, td:nth-child(2), td:nth-child(3) {
+      text-align: left;
+    }
+    tbody tr:hover td { background: #f8fbfc; }
+    .code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 750;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      min-height: 22px;
+      padding: 0 7px;
+      border-radius: 999px;
+      background: #eef2f6;
+      color: #344054;
+      font-size: 12px;
+    }
+    .pos { color: var(--good); font-weight: 700; }
+    .neg { color: var(--bad); font-weight: 700; }
+    .score {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 42px;
+      height: 24px;
+      border-radius: 999px;
+      color: #fff;
+      font-weight: 800;
+    }
+    .loading, .empty {
+      padding: 44px;
+      text-align: center;
+      color: var(--muted);
+    }
+    .error {
+      color: var(--bad);
+      font-weight: 700;
+    }
+    @media (max-width: 1060px) {
+      header { position: static; }
+      .toolbar { grid-template-columns: 1fr 1fr; }
+      .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .workspace { grid-template-columns: 1fr; }
+      aside { position: static; }
+      .table-wrap { max-height: none; }
+      .status { text-align: left; }
+      .topbar { align-items: flex-start; flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="topbar">
+      <h1>A 股实时选股筛选器</h1>
+      <div class="status" id="status">准备加载实时行情</div>
+    </div>
+    <div class="toolbar">
+      <label>搜索
+        <input id="q" placeholder="代码、名称、行业">
+      </label>
+      <label>市场
+        <select id="exchange"><option value="">全部市场</option></select>
+      </label>
+      <label>行业
+        <select id="industry"><option value="">全部行业</option></select>
+      </label>
+      <label>排序
+        <select id="sortKey">
+          <option value="score">综合评分</option>
+          <option value="amount_m">成交额</option>
+          <option value="market_cap_b">总市值</option>
+          <option value="change_pct">今日涨跌幅</option>
+          <option value="amplitude_pct">振幅</option>
+          <option value="pe">PE</option>
+          <option value="pb">PB</option>
+          <option value="price">价格</option>
+        </select>
+      </label>
+      <label>方向
+        <select id="sortDir">
+          <option value="desc">从高到低</option>
+          <option value="asc">从低到高</option>
+        </select>
+      </label>
+      <button id="refreshBtn" class="primary" title="抓取最新行情">
+        <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v6h6"/></svg>
+        更新
+      </button>
+      <button id="exportBtn" title="导出当前筛选结果">
+        <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+        导出
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section class="stats">
+      <div class="stat"><span>筛选结果</span><strong id="countStat">-</strong></div>
+      <div class="stat"><span>上涨占比</span><strong id="upStat">-</strong></div>
+      <div class="stat"><span>平均涨跌幅</span><strong id="chgStat">-</strong></div>
+      <div class="stat"><span>总成交额</span><strong id="amountStat">-</strong></div>
+      <div class="stat"><span>中位评分</span><strong id="scoreStat">-</strong></div>
+    </section>
+
+    <section class="workspace">
+      <aside>
+        <div class="filter-block">
+          <div class="filter-title">策略预设</div>
+          <button class="preset active" data-preset="balanced">均衡活跃</button>
+          <button class="preset" data-preset="momentum">强势放量</button>
+          <button class="preset" data-preset="pullback">温和回调</button>
+          <button class="preset" data-preset="liquid">高流动性</button>
+        </div>
+        <div class="filter-block">
+          <div class="filter-title">估值与规模</div>
+          <label>PE
+            <div class="range"><input id="peMin" placeholder="最小"><input id="peMax" placeholder="最大"></div>
+          </label>
+          <label>PB
+            <div class="range"><input id="pbMin" placeholder="最小"><input id="pbMax" placeholder="最大"></div>
+          </label>
+          <label>总市值，亿元
+            <div class="range"><input id="capMin" placeholder="最小"><input id="capMax" placeholder="最大"></div>
+          </label>
+        </div>
+        <div class="filter-block">
+          <div class="filter-title">行情</div>
+          <label>今日涨跌幅，%
+            <div class="range"><input id="chgMin" placeholder="最小"><input id="chgMax" placeholder="最大"></div>
+          </label>
+          <label>振幅，%
+            <div class="range"><input id="ampMin" placeholder="最小"><input id="ampMax" placeholder="最大"></div>
+          </label>
+          <label>换手率，%
+            <div class="range"><input id="turnMin" placeholder="最小"><input id="turnMax" placeholder="最大"></div>
+          </label>
+        </div>
+        <div class="filter-block">
+          <div class="filter-title">交易活跃度</div>
+          <label>成交额，百万元
+            <div class="range"><input id="amountMin" placeholder="最小"><input id="amountMax" placeholder="最大"></div>
+          </label>
+          <label>综合评分
+            <div class="range"><input id="scoreMin" placeholder="最小"><input id="scoreMax" placeholder="最大"></div>
+          </label>
+        </div>
+      </aside>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th data-key="code">代码</th>
+              <th data-key="name">名称</th>
+              <th data-key="industry">行业</th>
+              <th data-key="score">评分</th>
+              <th data-key="price">最新价</th>
+              <th data-key="change_pct">涨跌%</th>
+              <th data-key="change_abs">涨跌额</th>
+              <th data-key="amplitude_pct">振幅%</th>
+              <th data-key="turnover_pct">换手%</th>
+              <th data-key="pe">PE</th>
+              <th data-key="pb">PB</th>
+              <th data-key="market_cap_b">总市值亿</th>
+              <th data-key="open">开盘</th>
+              <th data-key="high">最高</th>
+              <th data-key="low">最低</th>
+              <th data-key="prev_close">昨收</th>
+              <th data-key="amount_m">成交额百万</th>
+              <th data-key="time">时间</th>
+            </tr>
+          </thead>
+          <tbody id="tbody">
+            <tr><td colspan="18"><div class="loading">正在加载实时行情，首次加载可能需要几十秒</div></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let rows = [];
+    let current = [];
+    const ids = ['q','exchange','industry','sortKey','sortDir','peMin','peMax','pbMin','pbMax','capMin','capMax','chgMin','chgMax','ampMin','ampMax','turnMin','turnMax','amountMin','amountMax','scoreMin','scoreMax'];
+    const el = Object.fromEntries(ids.map(id => [id, document.getElementById(id)]));
+
+    function num(v) {
+      if (v === null || v === undefined || v === '') return null;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    }
+    function fmt(v, digits=2) {
+      const n = num(v);
+      return n === null ? '-' : n.toLocaleString('zh-CN', { maximumFractionDigits: digits, minimumFractionDigits: digits });
+    }
+    function fmtInt(v) {
+      const n = num(v);
+      return n === null ? '-' : n.toLocaleString('zh-CN', { maximumFractionDigits: 0 });
+    }
+    function pct(v) {
+      const n = num(v);
+      return n === null ? '-' : `${fmt(n)}%`;
+    }
+    function signed(v) {
+      const n = num(v);
+      if (n === null) return '<span>-</span>';
+      const cls = n >= 0 ? 'pos' : 'neg';
+      return `<span class="${cls}">${n > 0 ? '+' : ''}${fmt(n)}%</span>`;
+    }
+    function scoreColor(v) {
+      if (v >= 68) return '#067647';
+      if (v >= 58) return '#176b87';
+      if (v >= 48) return '#9a6700';
+      return '#b42318';
+    }
+    function avg(values) {
+      const xs = values.filter(v => Number.isFinite(v));
+      return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+    }
+    function median(values) {
+      const xs = values.filter(v => Number.isFinite(v)).sort((a, b) => a - b);
+      if (!xs.length) return null;
+      const mid = Math.floor(xs.length / 2);
+      return xs.length % 2 ? xs[mid] : (xs[mid - 1] + xs[mid]) / 2;
+    }
+    function inRange(row, key, minId, maxId) {
+      const value = num(row[key]);
+      const min = num(el[minId].value);
+      const max = num(el[maxId].value);
+      if (min === null && max === null) return true;
+      if (value === null) return false;
+      if (min !== null && value < min) return false;
+      if (max !== null && value > max) return false;
+      return true;
+    }
+    function populateSelects() {
+      const exchangeValue = el.exchange.value;
+      const industryValue = el.industry.value;
+      const exchanges = [...new Set(rows.map(r => r.exchange).filter(Boolean))].sort();
+      const industries = [...new Set(rows.map(r => r.industry).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
+      el.exchange.innerHTML = '<option value="">全部市场</option>' + exchanges.map(v => `<option value="${v}">${v}</option>`).join('');
+      el.industry.innerHTML = '<option value="">全部行业</option>' + industries.map(v => `<option value="${v}">${v}</option>`).join('');
+      el.exchange.value = exchangeValue;
+      el.industry.value = industryValue;
+    }
+    function render() {
+      const q = el.q.value.trim().toLowerCase();
+      let filtered = rows.filter(row => {
+        if (q) {
+          const hay = `${row.code} ${row.name} ${row.industry}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        if (el.exchange.value && row.exchange !== el.exchange.value) return false;
+        if (el.industry.value && row.industry !== el.industry.value) return false;
+        return inRange(row, 'pe', 'peMin', 'peMax')
+          && inRange(row, 'pb', 'pbMin', 'pbMax')
+          && inRange(row, 'market_cap_b', 'capMin', 'capMax')
+          && inRange(row, 'change_pct', 'chgMin', 'chgMax')
+          && inRange(row, 'amplitude_pct', 'ampMin', 'ampMax')
+          && inRange(row, 'turnover_pct', 'turnMin', 'turnMax')
+          && inRange(row, 'amount_m', 'amountMin', 'amountMax')
+          && inRange(row, 'score', 'scoreMin', 'scoreMax');
+      });
+      const key = el.sortKey.value;
+      const dir = el.sortDir.value === 'asc' ? 1 : -1;
+      filtered.sort((a, b) => {
+        const av = a[key], bv = b[key];
+        if (typeof av === 'string' || typeof bv === 'string') return String(av || '').localeCompare(String(bv || ''), 'zh-Hans-CN') * dir;
+        if (av === null && bv === null) return 0;
+        if (av === null) return 1;
+        if (bv === null) return -1;
+        return (av - bv) * dir;
+      });
+      current = filtered;
+      const tbody = document.getElementById('tbody');
+      const view = filtered.slice(0, 500);
+      if (!view.length) {
+        tbody.innerHTML = '<tr><td colspan="18"><div class="empty">没有符合条件的股票</div></td></tr>';
+      } else {
+        tbody.innerHTML = view.map(row => `
+          <tr>
+            <td class="code">${row.code}</td>
+            <td>${row.name}</td>
+            <td><span class="badge">${row.industry || '-'}</span></td>
+            <td><span class="score" style="background:${scoreColor(row.score)}">${fmt(row.score, 1)}</span></td>
+            <td>${fmt(row.price)}</td>
+            <td>${signed(row.change_pct)}</td>
+            <td>${fmt(row.change_abs)}</td>
+            <td>${pct(row.amplitude_pct)}</td>
+            <td>${pct(row.turnover_pct)}</td>
+            <td>${fmt(row.pe)}</td>
+            <td>${fmt(row.pb)}</td>
+            <td>${fmt(row.market_cap_b)}</td>
+            <td>${fmt(row.open)}</td>
+            <td>${fmt(row.high)}</td>
+            <td>${fmt(row.low)}</td>
+            <td>${fmt(row.prev_close)}</td>
+            <td>${fmtInt(row.amount_m)}</td>
+            <td>${row.time || '-'}</td>
+          </tr>
+        `).join('');
+      }
+      document.getElementById('countStat').textContent = filtered.length.toLocaleString('zh-CN');
+      const upRatio = filtered.length ? filtered.filter(r => num(r.change_pct) > 0).length / filtered.length * 100 : null;
+      document.getElementById('upStat').textContent = upRatio === null ? '-' : `${fmt(upRatio)}%`;
+      document.getElementById('chgStat').textContent = pct(avg(filtered.map(r => num(r.change_pct))));
+      document.getElementById('amountStat').textContent = `${fmtInt(filtered.reduce((s, r) => s + (num(r.amount_m) || 0), 0))} 百万`;
+      document.getElementById('scoreStat').textContent = fmt(median(filtered.map(r => num(r.score))), 1);
+    }
+    function setPreset(name) {
+      ['peMin','peMax','pbMin','pbMax','capMin','capMax','chgMin','chgMax','ampMin','ampMax','turnMin','turnMax','amountMin','amountMax','scoreMin','scoreMax'].forEach(id => el[id].value = '');
+      if (name === 'balanced') {
+        el.peMin.value = 0; el.peMax.value = 60; el.pbMin.value = 0; el.pbMax.value = 8;
+        el.amountMin.value = 50; el.scoreMin.value = 50; el.sortKey.value = 'score'; el.sortDir.value = 'desc';
+      }
+      if (name === 'momentum') {
+        el.chgMin.value = 2; el.chgMax.value = 10; el.amountMin.value = 200; el.ampMin.value = 1; el.ampMax.value = 12;
+        el.scoreMin.value = 56; el.sortKey.value = 'change_pct'; el.sortDir.value = 'desc';
+      }
+      if (name === 'pullback') {
+        el.peMin.value = 0; el.peMax.value = 45; el.pbMin.value = 0; el.pbMax.value = 5;
+        el.chgMin.value = -5; el.chgMax.value = 0; el.amountMin.value = 80; el.ampMax.value = 10;
+        el.sortKey.value = 'amount_m'; el.sortDir.value = 'desc';
+      }
+      if (name === 'liquid') {
+        el.capMin.value = 100; el.amountMin.value = 1000; el.scoreMin.value = 50; el.sortKey.value = 'amount_m'; el.sortDir.value = 'desc';
+      }
+      document.querySelectorAll('.preset').forEach(btn => btn.classList.toggle('active', btn.dataset.preset === name));
+      render();
+    }
+    async function loadStocks(refresh=false) {
+      const btn = document.getElementById('refreshBtn');
+      btn.disabled = true;
+      document.getElementById('status').textContent = refresh ? '正在强制刷新实时行情...' : '正在加载实时行情...';
+      try {
+        const response = await fetch(refresh ? '/api/refresh' : '/api/stocks', { method: refresh ? 'POST' : 'GET' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const payload = await response.json();
+        rows = payload.rows || [];
+        populateSelects();
+        render();
+        const fetched = payload.fetched_at_utc || '-';
+        const cache = payload.cache_status || '-';
+        const age = payload.cache_age_seconds ?? 0;
+        const error = payload.error ? ` · 使用缓存，刷新失败：${payload.error}` : '';
+        document.getElementById('status').innerHTML = `数据源：${payload.source || '-'} · ${rows.length.toLocaleString('zh-CN')} 只 · UTC ${fetched} · 缓存 ${cache}/${age}s${error ? `<br><span class="error">${error}</span>` : ''}`;
+      } catch (err) {
+        document.getElementById('status').innerHTML = `<span class="error">加载失败：${err.message}</span>`;
+        document.getElementById('tbody').innerHTML = '<tr><td colspan="18"><div class="empty">加载失败，请稍后再试</div></td></tr>';
+      } finally {
+        btn.disabled = false;
+      }
+    }
+    function exportCsv() {
+      const cols = ['code','name','exchange','industry','price','change_pct','change_abs','amplitude_pct','turnover_pct','pe','pb','market_cap_b','float_market_cap_b','open','high','low','prev_close','amount_m','score','time'];
+      const lines = [cols.join(',')].concat(current.map(row => cols.map(c => `"${String(row[c] ?? '').replaceAll('"','""')}"`).join(',')));
+      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'a_share_live_filtered.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+    ids.forEach(id => el[id].addEventListener('input', render));
+    document.querySelectorAll('th[data-key]').forEach(th => th.addEventListener('click', () => {
+      const key = th.dataset.key;
+      if (el.sortKey.value === key) el.sortDir.value = el.sortDir.value === 'asc' ? 'desc' : 'asc';
+      else el.sortKey.value = key;
+      render();
+    }));
+    document.querySelectorAll('.preset').forEach(btn => btn.addEventListener('click', () => setPreset(btn.dataset.preset)));
+    document.getElementById('refreshBtn').addEventListener('click', () => loadStocks(true));
+    document.getElementById('exportBtn').addEventListener('click', exportCsv);
+    loadStocks(false).then(() => setPreset('balanced'));
+    setInterval(() => loadStocks(false), 5 * 60 * 1000);
+  </script>
+</body>
+</html>
